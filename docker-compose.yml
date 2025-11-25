@@ -1,0 +1,48 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: reviewer_db
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+
+  test-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: test_reviewer_db
+    volumes:
+      - test_postgres_data:/var/lib/postgresql/data
+
+  app:
+    build: .
+    ports:
+      - "8080:8080"
+    depends_on:
+      - db
+    environment:
+      DATABASE_URL: postgresql+psycopg2://postgres:postgres@db:5432/reviewer_db
+
+  tests:
+    build: .
+    depends_on:
+      - test-db
+      - app
+    environment:
+      DATABASE_URL: postgresql+psycopg2://postgres:postgres@test-db:5432/test_reviewer_db
+    command: >
+      sh -c "echo 'Ожидание тестовой БД...' &&
+             until pg_isready -h test-db -p 5432 -q; do sleep 2; done &&
+             echo 'Ожидание основного сервиса...' &&
+             until curl -f http://app:8080/health >/dev/null 2>&1; do sleep 2; done &&
+             echo 'Запуск тестов...' &&
+             pytest tests/ -v --tb=short"
+
+volumes:
+  postgres_data:
+  test_postgres_data:
